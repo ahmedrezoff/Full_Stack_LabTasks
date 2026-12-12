@@ -1,14 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import type { Pool, PoolClient } from "pg";
 import { CartService } from "./cart.service";
 import { DatabaseService } from "./database.service";
 
 type OrderRow = {
-    id: number;
-    customerId: number;
-    recipientName: string;
-    depot: string;
-    subtotal: number;
-    freight: number;
+    id: number; customerId: number; recipientName: string;
+    depot: string; subtotal: number; freight: number;
 };
 
 @Injectable()
@@ -21,7 +18,7 @@ export class OrdersService
     {
     }
 
-    placeOrder(customerId: number, recipientName: unknown, depot: unknown)
+    async placeOrder(customerId: number, recipientName: unknown, depot: unknown)
     {
         console.log("Service: place order");
         if (typeof recipientName !== "string" || !recipientName.trim() ||
@@ -30,52 +27,50 @@ export class OrdersService
             throw new BadRequestException("Recipient name and depot are required");
         }
 
-        return this.database.transaction(() =>
+        return this.database.transaction(async client =>
         {
-            const cart = this.cartService.getCart();
+            await client.query("LOCK TABLE cart IN EXCLUSIVE MODE");
+            const cart = await this.cartService.getCart(client);
             if (cart.items.length === 0)
             {
                 throw new BadRequestException("Cart is empty");
             }
-
-            const result = this.database.connection.prepare(`
+            const result = await client.query(`
                 INSERT INTO orders (customer_id, recipient_name, depot, subtotal_cents, freight_cents)
-                VALUES (?, ?, ?, ?, ?)
-            `).run(customerId, recipientName.trim(), depot.trim(),
-                Math.round(cart.subtotal * 100), Math.round(cart.freight * 100));
-            const id = Number(result.lastInsertRowid);
-            const insertItem = this.database.connection.prepare(`
-                INSERT INTO order_items (order_id, product_id, name, price_cents, quantity)
-                VALUES (?, ?, ?, ?, ?)
-            `);
+                VALUES ($1, $2, $3, $4, $5) RETURNING id
+            `, [customerId, recipientName.trim(), depot.trim(),
+                Math.round(cart.subtotal * 100), Math.round(cart.freight * 100)]);
+            const id = result.rows[0].id as number;
             for (const item of cart.items)
             {
-                insertItem.run(id, item.id, item.name, Math.round(item.price * 100), item.quantity);
+                await client.query(`
+                    INSERT INTO order_items (order_id, product_id, name, price_cents, quantity)
+                    VALUES ($1, $2, $3, $4, $5)
+                `, [id, item.id, item.name, Math.round(item.price * 100), item.quantity]);
             }
-
             // Order aur cart ki tabdeeli ek hi transaction mein save hoti hai.
-            this.cartService.clearCart();
-            return this.getOrder(id, customerId);
+            await this.cartService.clearCart(client);
+            return this.getOrder(id, customerId, client);
         });
     }
 
-    getOrder(id: number, customerId: number)
+    async getOrder(id: number, customerId: number, client: Pool | PoolClient = this.database.connection)
     {
         console.log("Service: get order");
-        const order = this.database.connection.prepare(`
-            SELECT id, customer_id AS customerId, recipient_name AS recipientName, depot,
-                subtotal_cents / 100.0 AS subtotal, freight_cents / 100.0 AS freight
-            FROM orders WHERE id = ? AND customer_id = ?
-        `).get(id, customerId) as OrderRow | undefined;
+        const result = await client.query<OrderRow>(`
+            SELECT id, customer_id AS "customerId", recipient_name AS "recipientName", depot,
+                subtotal_cents::float8 / 100 AS subtotal, freight_cents::float8 / 100 AS freight
+            FROM orders WHERE id = $1 AND customer_id = $2
+        `, [id, customerId]);
+        const order = result.rows[0];
         if (!order)
         {
             throw new NotFoundException("Order not found");
         }
-
-        const items = this.database.connection.prepare(`
-            SELECT product_id AS id, name, price_cents / 100.0 AS price, quantity
-            FROM order_items WHERE order_id = ? ORDER BY product_id
-        `).all();
-        return { ...order, items, total: (Math.round(order.subtotal * 100) + Math.round(order.freight * 100)) / 100 };
+        const items = await client.query(`
+            SELECT product_id AS id, name, price_cents::float8 / 100 AS price, quantity
+            FROM order_items WHERE order_id = $1 ORDER BY product_id
+        `, [id]);
+        return { ...order, items: items.rows, total: (Math.round(order.subtotal * 100) + Math.round(order.freight * 100)) / 100 };
     }
 }

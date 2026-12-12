@@ -17,37 +17,34 @@ export class AccountsService
     {
     }
 
-    register(name: unknown, email: unknown, password: unknown)
+    async register(name: unknown, email: unknown, password: unknown)
     {
         if (typeof name !== "string" || !name.trim())
         {
             throw new BadRequestException("Name is required");
         }
-
         const credentials = this.getCredentials(email, password);
         // Asli password ki jagah sirf uska hash rakhte hain.
         const salt = randomBytes(16).toString("hex");
         const passwordHash = scryptSync(credentials.password, salt, 64).toString("hex");
-        const account = this.database.connection.prepare(`
-            INSERT INTO accounts (name, email, salt, password_hash) VALUES (?, ?, ?, ?)
+        const result = await this.database.connection.query(`
+            INSERT INTO accounts (name, email, salt, password_hash) VALUES ($1, $2, $3, $4)
             ON CONFLICT(email) DO NOTHING RETURNING id, name, email
-        `).get(name.trim(), credentials.email, salt, passwordHash);
-
-        if (!account)
+        `, [name.trim(), credentials.email, salt, passwordHash]);
+        if (!result.rows[0])
         {
             throw new ConflictException("Email already registered");
         }
-
-        return account;
+        return result.rows[0];
     }
 
-    login(email: unknown, password: unknown)
+    async login(email: unknown, password: unknown)
     {
         const credentials = this.getCredentials(email, password);
-        const account = this.database.connection.prepare(
-            "SELECT * FROM accounts WHERE email = ?"
-        ).get(credentials.email) as Account | undefined;
-
+        const result = await this.database.connection.query<Account>(
+            "SELECT * FROM accounts WHERE email = $1", [credentials.email]
+        );
+        const account = result.rows[0];
         if (!account || !timingSafeEqual(Buffer.from(account.password_hash, "hex"), scryptSync(credentials.password, account.salt, 64)))
         {
             throw new UnauthorizedException("Invalid email or password");
@@ -55,24 +52,23 @@ export class AccountsService
 
         const token = randomBytes(32).toString("hex");
         const tokenHash = createHash("sha256").update(token).digest("hex");
-        this.database.connection.prepare(
-            "INSERT INTO sessions (token_hash, customer_id) VALUES (?, ?)"
-        ).run(tokenHash, account.id);
+        await this.database.connection.query(
+            "INSERT INTO sessions (token_hash, customer_id) VALUES ($1, $2)", [tokenHash, account.id]
+        );
         return { id: account.id, name: account.name, email: account.email, token };
     }
 
-    getCustomerId(token: string)
+    async getCustomerId(token: string)
     {
         const tokenHash = createHash("sha256").update(token).digest("hex");
-        const session = this.database.connection.prepare(
-            "SELECT customer_id FROM sessions WHERE token_hash = ?"
-        ).get(tokenHash);
-        if (!session)
+        const result = await this.database.connection.query(
+            "SELECT customer_id FROM sessions WHERE token_hash = $1", [tokenHash]
+        );
+        if (!result.rows[0])
         {
             throw new UnauthorizedException("Invalid login token");
         }
-
-        return Number(session.customer_id);
+        return result.rows[0].customer_id as number;
     }
 
     private getCredentials(email: unknown, password: unknown)
@@ -82,7 +78,6 @@ export class AccountsService
         {
             throw new BadRequestException("Email and password are required");
         }
-
         return { email: email.trim().toLowerCase(), password };
     }
 }

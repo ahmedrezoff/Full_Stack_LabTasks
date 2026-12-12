@@ -11,7 +11,7 @@ export class LoginGuard implements CanActivate
     {
     }
 
-    canActivate(context: ExecutionContext)
+    async canActivate(context: ExecutionContext)
     {
         console.log("Guard: checking login token");
         const request = context.switchToHttp().getRequest<CustomerRequest>();
@@ -22,7 +22,7 @@ export class LoginGuard implements CanActivate
             throw new UnauthorizedException("Send your login token as Bearer token");
         }
 
-        request.customerId = this.accountsService.getCustomerId(authorization.slice(7));
+        request.customerId = await this.accountsService.getCustomerId(authorization.slice(7));
         return true;
     }
 }

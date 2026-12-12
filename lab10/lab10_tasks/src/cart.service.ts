@@ -1,13 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import type { Pool, PoolClient } from "pg";
 import { ProductsService } from "./products.service";
 import { DatabaseService } from "./database.service";
 
-type CartItem = {
-    id: number;
-    name: string;
-    price: number;
-    quantity: number;
-};
+type CartItem = { id: number; name: string; price: number; quantity: number };
 
 @Injectable()
 export class CartService
@@ -19,78 +15,68 @@ export class CartService
     {
     }
 
-    getCart()
+    async getCart(client: Pool | PoolClient = this.database.connection)
     {
-        const items = this.database.connection.prepare(`
-            SELECT p.id, p.name, p.price_cents / 100.0 AS price, c.quantity
+        const result = await client.query<CartItem>(`
+            SELECT p.id, p.name, p.price_cents::float8 / 100 AS price, c.quantity
             FROM cart c JOIN products p ON c.product_id = p.id ORDER BY p.id
-        `).all() as CartItem[];
-
-        // Cents mein hisaab karte hain taake total sahi rahe.
+        `);
+        const items = result.rows;
         const subtotalCents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0);
         const freightCents = items.length > 0 ? 1250 : 0;
-        return {
-            items,
-            subtotal: subtotalCents / 100,
-            freight: freightCents / 100,
-            total: (subtotalCents + freightCents) / 100
-        };
+        return { items, subtotal: subtotalCents / 100, freight: freightCents / 100, total: (subtotalCents + freightCents) / 100 };
     }
 
-    addItem(productId: number, quantity: unknown = 1)
+    async addItem(productId: number, quantity: unknown = 1)
     {
         const amount = this.checkQuantity(quantity);
-        this.productsService.getProduct(productId);
-
-        return this.database.transaction(() =>
+        await this.productsService.getProduct(productId);
+        return this.database.transaction(async client =>
         {
-            const existing = this.database.connection.prepare(
-                "SELECT quantity FROM cart WHERE product_id = ?"
-            ).get(productId);
-            const total = this.checkQuantity(Number(existing?.quantity || 0) + amount);
-
-            this.database.connection.prepare(`
-                INSERT INTO cart (product_id, quantity) VALUES (?, ?)
+            // Cart ki requests ek waqt mein ek tabdeeli save karti hain.
+            await client.query("LOCK TABLE cart IN EXCLUSIVE MODE");
+            const existing = await client.query("SELECT quantity FROM cart WHERE product_id = $1", [productId]);
+            const total = this.checkQuantity((existing.rows[0]?.quantity || 0) + amount);
+            await client.query(`
+                INSERT INTO cart (product_id, quantity) VALUES ($1, $2)
                 ON CONFLICT(product_id) DO UPDATE SET quantity = excluded.quantity
-            `).run(productId, total);
-            return this.getCart();
+            `, [productId, total]);
+            return this.getCart(client);
         });
     }
 
-    updateItem(id: number, quantity: unknown)
+    async updateItem(id: number, quantity: unknown)
     {
         const amount = this.checkQuantity(quantity);
-        return this.database.transaction(() =>
+        return this.database.transaction(async client =>
         {
-            const result = this.database.connection.prepare(
-                "UPDATE cart SET quantity = ? WHERE product_id = ?"
-            ).run(amount, id);
-            if (result.changes === 0)
+            await client.query("LOCK TABLE cart IN EXCLUSIVE MODE");
+            const result = await client.query("UPDATE cart SET quantity = $1 WHERE product_id = $2", [amount, id]);
+            if (result.rowCount === 0)
             {
                 throw new NotFoundException("Item not in cart");
             }
-            return this.getCart();
+            return this.getCart(client);
         });
     }
 
-    removeItem(id: number)
+    async removeItem(id: number)
     {
-        return this.database.transaction(() =>
+        return this.database.transaction(async client =>
         {
-            const result = this.database.connection.prepare(
-                "DELETE FROM cart WHERE product_id = ?"
-            ).run(id);
-            if (result.changes === 0)
+            await client.query("LOCK TABLE cart IN EXCLUSIVE MODE");
+            const result = await client.query("DELETE FROM cart WHERE product_id = $1", [id]);
+            if (result.rowCount === 0)
             {
                 throw new NotFoundException("Item not in cart");
             }
-            return this.getCart();
+            return this.getCart(client);
         });
     }
 
-    clearCart()
+    async clearCart(client: PoolClient)
     {
-        this.database.connection.prepare("DELETE FROM cart").run();
+        await client.query("DELETE FROM cart");
     }
 
     private checkQuantity(quantity: unknown)

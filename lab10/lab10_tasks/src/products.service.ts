@@ -10,23 +10,23 @@ export class ProductsService
     {
     }
 
-    getProducts()
+    async getProducts()
     {
-        return this.database.connection.prepare(
-            "SELECT id, name, price_cents / 100.0 AS price FROM products ORDER BY id"
-        ).all() as Product[];
+        const result = await this.database.connection.query<Product>(
+            "SELECT id, name, price_cents::float8 / 100 AS price FROM products ORDER BY id"
+        );
+        return result.rows;
     }
 
-    getProduct(id: number)
+    async getProduct(id: number)
     {
-        const product = this.database.connection.prepare(
-            "SELECT id, name, price_cents / 100.0 AS price FROM products WHERE id = ?"
-        ).get(id) as Product | undefined;
-        if (!product)
+        const result = await this.database.connection.query<Product>(
+            "SELECT id, name, price_cents::float8 / 100 AS price FROM products WHERE id = $1", [id]
+        );
+        if (!result.rows[0])
         {
             throw new NotFoundException("Product not found");
         }
-
-        return product;
+        return result.rows[0];
     }
 }

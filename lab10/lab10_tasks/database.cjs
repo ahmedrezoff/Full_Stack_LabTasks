@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { DatabaseSync } = require("node:sqlite");
+const { Pool } = require("pg");
 
 function openDatabase()
 {
@@ -9,13 +9,11 @@ function openDatabase()
     {
         process.loadEnvFile(envFile);
     }
-
-    const file = path.resolve(__dirname, process.env.DB_PATH || "data/store.sqlite");
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-
-    const database = new DatabaseSync(file);
-    database.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
-    return database;
+    if (!process.env.DATABASE_URL)
+    {
+        throw new Error("Run npm run setup:env and configure DATABASE_URL first");
+    }
+    return new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 });
 }
 
 module.exports = { openDatabase };

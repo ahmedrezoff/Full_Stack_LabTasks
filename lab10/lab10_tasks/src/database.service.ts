@@ -1,42 +1,45 @@
-import { Injectable, OnModuleDestroy } from "@nestjs/common";
-import { DatabaseSync } from "node:sqlite";
+import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { Pool, PoolClient } from "pg";
 
-const { openDatabase } = require("../database.cjs") as { openDatabase: () => DatabaseSync };
+const { openDatabase } = require("../database.cjs") as { openDatabase: () => Pool };
 
 @Injectable()
-export class DatabaseService implements OnModuleDestroy
+export class DatabaseService implements OnModuleInit, OnModuleDestroy
 {
-    readonly connection: DatabaseSync;
+    readonly connection = openDatabase();
 
-    constructor()
+    async onModuleInit()
     {
-        this.connection = openDatabase();
-        const version = this.connection.prepare("PRAGMA user_version").get();
-        if (version?.user_version !== 1)
+        const result = await this.connection.query("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1");
+        if (result.rows[0]?.version !== 1)
         {
-            this.connection.close();
             throw new Error("Run npm run db:migrate and npm run db:seed before starting the server");
         }
     }
 
-    transaction<T>(operation: () => T): T
+    async transaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T>
     {
-        this.connection.exec("BEGIN IMMEDIATE");
+        const client = await this.connection.connect();
         try
         {
-            const result = operation();
-            this.connection.exec("COMMIT");
+            await client.query("BEGIN");
+            const result = await operation(client);
+            await client.query("COMMIT");
             return result;
         }
         catch (error)
         {
-            this.connection.exec("ROLLBACK");
+            await client.query("ROLLBACK");
             throw error;
+        }
+        finally
+        {
+            client.release();
         }
     }
 
-    onModuleDestroy()
+    async onModuleDestroy()
     {
-        this.connection.close();
+        await this.connection.end();
     }
 }
