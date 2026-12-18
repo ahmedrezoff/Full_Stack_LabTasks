@@ -1,0 +1,20 @@
+{
+    "name": "lab12-store",
+    "version": "1.0.0",
+    "private": true,
+    "workspaces": ["backend", "frontend"],
+    "scripts": {
+        "setup:env": "npm run setup:env --workspace backend",
+        "db:start": "docker compose -p full-stack-lab12 --project-directory backend up -d --wait",
+        "db:check": "npm run db:check --workspace backend",
+        "db:migrate": "npm run db:migrate --workspace backend",
+        "db:seed": "npm run db:seed --workspace backend",
+        "dev": "concurrently -k -n backend,frontend \"npm run start:dev --workspace backend\" \"npm run dev --workspace frontend\"",
+        "build": "npm run build --workspaces",
+        "start": "npm run build && npm run start --workspace backend"
+    },
+    "devDependencies": {
+        "concurrently": "^9.2.1"
+    },
+    "engines": { "node": ">=22.13.0" }
+}

@@ -1,0 +1,442 @@
+{
+    "info": {
+        "name": "Lab 12 Connected Store",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "variable": [
+        {
+            "key": "baseUrl",
+            "value": "http://localhost:3012"
+        },
+        {
+            "key": "email",
+            "value": ""
+        },
+        {
+            "key": "token",
+            "value": ""
+        },
+        {
+            "key": "orderId",
+            "value": ""
+        }
+    ],
+    "item": [
+        {
+            "name": "1. View products",
+            "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(200); });"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "2. Register customer",
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "url": "{{baseUrl}}/api/accounts/register",
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"name\": \"Arthur Morgan\",\n    \"email\": \"arthur-{{$guid}}@example.com\",\n    \"password\": \"demo-password\"\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(201); });",
+                            "if (pm.response.code === 201) pm.collectionVariables.set(\"email\", pm.response.json().email);"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "3. Log in and save token",
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "url": "{{baseUrl}}/api/accounts/login",
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"email\": \"{{email}}\",\n    \"password\": \"demo-password\"\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(200); });",
+                            "if (pm.response.code === 200) pm.collectionVariables.set(\"token\", pm.response.json().token);"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "4. Try checkout without token",
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "url": "{{baseUrl}}/api/orders",
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"recipientName\": \"Arthur Morgan\",\n    \"depot\": \"Valentine Central Rail Depot\"\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(401); });"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "5. Try invalid product ID",
+            "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products/abc"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(400); });"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "6. Try invalid quantity",
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{token}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/api/cart/items",
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"productId\": 4,\n    \"quantity\": -1\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(400); });"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "7. View missing product",
+            "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products/999"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(404); });"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "8. Add two cameras",
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{token}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/api/cart/items",
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"productId\": 4,\n    \"quantity\": 2\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(201); });"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "9. View cart",
+            "request": {
+                "method": "GET",
+                "header": [
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{token}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/api/cart"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(200); });"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "10. Update quantity",
+            "request": {
+                "method": "PATCH",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{token}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/api/cart/items/4",
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"quantity\": 3\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(200); });"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "11. Place order",
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{token}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/api/orders",
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"recipientName\": \"Arthur Morgan\",\n    \"depot\": \"Valentine Central Rail Depot\"\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(201); });",
+                            "if (pm.response.code === 201) pm.collectionVariables.set(\"orderId\", pm.response.json().id);"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "12. View order with token",
+            "request": {
+                "method": "GET",
+                "header": [
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{token}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/api/orders/{{orderId}}"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(200); });"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "13. View empty cart after checkout",
+            "request": {
+                "method": "GET",
+                "header": [
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{token}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/api/cart"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(200); });"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "14. Try empty checkout",
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{token}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/api/orders",
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"recipientName\": \"Arthur Morgan\",\n    \"depot\": \"Valentine Central Rail Depot\"\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test(\"Expected response status\", function() { pm.response.to.have.status(400); });"
+                        ]
+                    }
+                }
+            ]
+        }
+    ]
+}
