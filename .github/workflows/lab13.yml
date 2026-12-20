@@ -92,7 +92,7 @@ jobs:
           docker tag "$STORE_IMAGE" "$STORE_REPOSITORY:latest"
           docker push "$STORE_REPOSITORY:latest"
           digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$STORE_IMAGE")
-          echo "Verified release image: `$digest`" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Verified release image: `%s`\n\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
           echo "Compose deployed this image on the release runner and checkout passed." >> "$GITHUB_STEP_SUMMARY"
       - name: Show logs on failure
         if: failure()

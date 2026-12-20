@@ -1,3 +1,5 @@
+name: full-stack-lab13
+
 x-store: &store
   image: ${STORE_IMAGE:-ghcr.io/ahmedrezoff/full-stack-lab13-store:latest}
   environment:
