@@ -1,0 +1,47 @@
+x-store: &store
+  image: ${STORE_IMAGE:-ghcr.io/ahmedrezoff/full-stack-lab13-store:latest}
+  environment:
+    PGHOST: postgres
+    PGUSER: lab13
+    PGPASSWORD: ${POSTGRES_PASSWORD:?Run node scripts/setup-env.mjs}
+    PGDATABASE: lab13_store
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lab13
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run node scripts/setup-env.mjs}
+      POSTGRES_DB: lab13_store
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab13 -d lab13_store"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  db-init:
+    <<: *store
+    command: ["sh", "-c", "node backend/scripts/db.cjs migrate && node backend/scripts/db.cjs seed"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  store:
+    <<: *store
+    ports:
+      - "127.0.0.1:${STORE_PORT:-3013}:3013"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3013/api/products').then(r => {if (!r.ok) process.exitCode=1}).catch(() => process.exitCode=1)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

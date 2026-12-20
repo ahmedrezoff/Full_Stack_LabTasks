@@ -1,0 +1,102 @@
+name: Lab 13 Docker CI/CD
+
+on:
+  pull_request:
+    paths: ["lab13/**", ".github/workflows/lab13.yml"]
+  push:
+    branches: [main]
+    paths: ["lab13/**", ".github/workflows/lab13.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab13-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: lab13/lab13_tasks
+
+jobs:
+  test:
+    name: Build and test the Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      STORE_IMAGE: lab13-store:test
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - name: Build React and NestJS
+        run: docker build --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$STORE_IMAGE" .
+      - name: Deploy a test stack
+        run: |
+          node scripts/setup-env.mjs
+          docker compose up -d --wait --wait-timeout 90
+      - name: Test the storefront and checkout
+        run: node scripts/smoke.mjs
+      - name: Export the tested image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: docker save "$STORE_IMAGE" | gzip > "$RUNNER_TEMP/lab13-image.tar.gz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: lab13-tested-image
+          path: ${{ runner.temp }}/lab13-image.tar.gz
+          compression-level: 0
+          retention-days: 1
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Remove the test stack
+        if: always()
+        run: docker compose down --volumes
+
+  release:
+    name: Publish and deploy the tested image
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: lab13-tested-image
+          path: ${{ runner.temp }}
+      - name: Push the commit image to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker load -i "$RUNNER_TEMP/lab13-image.tar.gz"
+          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/full-stack-lab13-store"
+          image="$repository:$GITHUB_SHA"
+          docker tag lab13-store:test "$image"
+          docker push "$image"
+          docker image rm "$image" lab13-store:test
+          echo "STORE_IMAGE=$image" >> "$GITHUB_ENV"
+          echo "STORE_REPOSITORY=$repository" >> "$GITHUB_ENV"
+      - name: Deploy from GHCR and check the release
+        run: |
+          node scripts/setup-env.mjs
+          docker compose pull
+          docker compose up -d --wait --wait-timeout 90
+          node scripts/smoke.mjs
+      - name: Promote the verified image
+        run: |
+          docker tag "$STORE_IMAGE" "$STORE_REPOSITORY:latest"
+          docker push "$STORE_REPOSITORY:latest"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$STORE_IMAGE")
+          echo "Verified release image: `$digest`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Compose deployed this image on the release runner and checkout passed." >> "$GITHUB_STEP_SUMMARY"
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Remove the release verification stack
+        if: always()
+        run: docker compose down --volumes

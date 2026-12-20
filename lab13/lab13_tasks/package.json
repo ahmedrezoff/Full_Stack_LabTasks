@@ -1,0 +1,17 @@
+{
+    "name": "lab13-store",
+    "version": "1.0.0",
+    "private": true,
+    "workspaces": [
+        "backend",
+        "frontend"
+    ],
+    "scripts": {
+        "setup:env": "node scripts/setup-env.mjs",
+        "build": "npm run build --workspaces",
+        "smoke": "node scripts/smoke.mjs"
+    },
+    "engines": {
+        "node": ">=22.13.0"
+    }
+}
